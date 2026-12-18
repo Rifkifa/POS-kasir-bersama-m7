@@ -1,10 +1,11 @@
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import datetime, date
+import os
 
 app = FastAPI(
     title="POS Kasir Backend",
@@ -20,15 +21,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# --- KONEKSI KE FOLDER FRONTEND ---
-app.mount("/static", StaticFiles(directory="frontend"), name="static")
+if os.path.isdir("frontend"):
+    app.mount("/static", StaticFiles(directory="frontend"), name="static")
 
 @app.get("/", tags=["Frontend"])
 def serve_frontend():
-    return FileResponse("frontend/index.html")
-
-
+    index_path = os.path.join("frontend", "index.html")
+    if os.path.exists(index_path):
+        return FileResponse(index_path)
+    return {"status": "ok", "message": "POS Kasir Backend berjalan"}
 # ==========================================
 # 1. MODEL DATA (PYDANTIC SCHEMAS)
 # ==========================================
@@ -128,14 +129,14 @@ def create_transaction(trx: TransactionCreate):
             raise HTTPException(status_code=404, detail=f"Produk ID {item.product_id} tidak ditemukan")
         if product.stock < item.quantity:
             raise HTTPException(
-                status_code=400, 
+                status_code=400,
                 detail=f"Stok '{product.name}' tidak mencukupi (tersisa: {product.stock})"
             )
-        
+
         subtotal = product.price * item.quantity
         total_price += subtotal
         items_to_deduct.append((product, item.quantity))
-        
+
         purchased_items.append({
             "product_id": product.id,
             "product_name": product.name,
@@ -146,7 +147,7 @@ def create_transaction(trx: TransactionCreate):
 
     if trx.payment_amount < total_price:
         raise HTTPException(
-            status_code=400, 
+            status_code=400,
             detail=f"Uang pembayaran kurang. Total belanja: Rp{total_price:,.0f}"
         )
 
@@ -191,7 +192,7 @@ def get_transaction_detail(transaction_id: int):
 def get_daily_report():
     today_str = date.today().isoformat()
     today_trx = [t for t in transactions_db if t["timestamp"].startswith(today_str)]
-    
+
     total_revenue = sum(t["total_price"] for t in today_trx)
     total_items_sold = sum(
         item["qty"] for t in today_trx for item in t["items"]
